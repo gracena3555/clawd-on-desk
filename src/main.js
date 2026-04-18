@@ -2346,13 +2346,20 @@ function createWindow() {
     const bounds = win.getBounds();
     const size = getCurrentPixelSize();
     // Landing delta proportional to velocity. Clamp to reasonable distance.
-    const MAX_DIST = 500;
+    const MAX_DIST = 400;
     const dx = Math.max(-MAX_DIST, Math.min(MAX_DIST, vx * DURATION_MS * 0.5));
-    const dy = Math.max(-200, Math.min(200, vy * DURATION_MS * 0.3));
-    const targetRaw = { x: bounds.x + Math.round(dx), y: bounds.y + Math.round(dy), width: size.width, height: size.height };
-    const clamped = clampToScreenVisual ? clampToScreenVisual(targetRaw, size) : targetRaw;
-    const tx = clamped && Number.isFinite(clamped.x) ? clamped.x : targetRaw.x;
-    const ty = clamped && Number.isFinite(clamped.y) ? clamped.y : targetRaw.y;
+    const dy = Math.max(-150, Math.min(150, vy * DURATION_MS * 0.3));
+    const rawX = bounds.x + Math.round(dx);
+    const rawY = bounds.y + Math.round(dy);
+    // clampToScreenVisual(x, y, w, h) → {x, y}
+    let tx = rawX, ty = rawY;
+    try {
+      const clamped = clampToScreenVisual(rawX, rawY, size.width, size.height);
+      if (clamped && Number.isFinite(clamped.x) && Number.isFinite(clamped.y)) {
+        tx = clamped.x;
+        ty = clamped.y;
+      }
+    } catch {}
     try {
       _mini.animateWindowParabola(tx, ty, DURATION_MS, () => {
         try {
