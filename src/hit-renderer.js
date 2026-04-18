@@ -39,6 +39,18 @@ let mouseDownX, mouseDownY;
 let dragMoveRAF = null;
 const DRAG_THRESHOLD = 3;
 
+// --- Shake detection during drag ---
+// Track direction reversals: if user flips horizontal direction >= SHAKE_REVERSALS times
+// within SHAKE_WINDOW_MS, trigger annoyed reaction.
+const SHAKE_WINDOW_MS = 800;
+const SHAKE_REVERSALS = 5;
+const SHAKE_MIN_DX = 8;
+const SHAKE_COOLDOWN_MS = 4000;
+let lastDragX = null;
+let lastDragDir = 0;
+let dragReversals = [];
+let lastShakeAt = 0;
+
 // --- Reaction state (tracked here to gate input) ---
 let isReacting = false;
 let isDragReacting = false;
@@ -74,6 +86,9 @@ area.addEventListener("pointerdown", (e) => {
     didDrag = false;
     mouseDownX = e.clientX;
     mouseDownY = e.clientY;
+    lastDragX = null;
+    lastDragDir = 0;
+    dragReversals = [];
     window.hitAPI.dragLock(true);
     area.classList.add("dragging");
   }
@@ -89,9 +104,30 @@ document.addEventListener("pointermove", (e) => {
         startDragReaction();
       }
     }
+    detectShake(e.clientX);
     queueDragMove();
   }
 });
+
+function detectShake(x) {
+  if (lastDragX === null) { lastDragX = x; return; }
+  const dx = x - lastDragX;
+  if (Math.abs(dx) < SHAKE_MIN_DX) return;
+  const dir = dx > 0 ? 1 : -1;
+  lastDragX = x;
+  if (lastDragDir !== 0 && dir !== lastDragDir) {
+    const now = Date.now();
+    dragReversals.push(now);
+    dragReversals = dragReversals.filter(t => now - t < SHAKE_WINDOW_MS);
+    if (dragReversals.length >= SHAKE_REVERSALS && now - lastShakeAt > SHAKE_COOLDOWN_MS) {
+      lastShakeAt = now;
+      dragReversals = [];
+      const annoyed = _getReaction("annoyed");
+      if (annoyed) window.hitAPI.playClickReaction(annoyed.file, annoyed.duration || 3500);
+    }
+  }
+  lastDragDir = dir;
+}
 
 function stopDrag() {
   if (!isDragging) return;
@@ -112,6 +148,11 @@ document.addEventListener("pointerup", (e) => {
     if (!wasDrag) {
       if (e.ctrlKey || e.metaKey) {
         window.hitAPI.showSessionMenu();
+      } else if (e.shiftKey) {
+        // Shift+Click → pet reaction (plays happy SVG one-shot)
+        if (!isReacting && !isDragReacting && !miniMode) {
+          playReaction("clawd-happy.svg", 2500);
+        }
       } else {
         handleClick(e.clientX);
       }

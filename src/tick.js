@@ -25,16 +25,34 @@ let SVG_IDLE_FOLLOW = null;
 let IDLE_ANIMS = [];
 let SLEEP_MODE = "full";
 
+function getTimeOfDayMultiplier() {
+  // 22:00~06:00 → 0.4x (빨리 잠듦), 06:00~09:00 → 1.5x (아침 활기),
+  // 그 외 → 1.0x
+  const h = new Date().getHours();
+  if (h >= 22 || h < 6) return 0.4;
+  if (h >= 6 && h < 9) return 1.5;
+  return 1.0;
+}
+
 function refreshTheme() {
   theme = ctx.theme;
-  MOUSE_IDLE_TIMEOUT = theme.timings.mouseIdleTimeout;
-  MOUSE_SLEEP_TIMEOUT = theme.timings.mouseSleepTimeout;
+  const mult = getTimeOfDayMultiplier();
+  MOUSE_IDLE_TIMEOUT = Math.round(theme.timings.mouseIdleTimeout * mult);
+  MOUSE_SLEEP_TIMEOUT = Math.round(theme.timings.mouseSleepTimeout * mult);
   SVG_IDLE_FOLLOW = theme.states.idle[0];
   IDLE_ANIMS = (theme.idleAnimations || []).map(a => ({ svg: a.file, duration: a.duration }));
   SLEEP_MODE = theme.sleepSequence && theme.sleepSequence.mode === "direct" ? "direct" : "full";
 }
 
 refreshTheme();
+
+// Re-apply time-of-day multiplier hourly (keeps sleep timing in sync with wall clock)
+setInterval(() => {
+  if (!theme) return;
+  const mult = getTimeOfDayMultiplier();
+  MOUSE_IDLE_TIMEOUT = Math.round(theme.timings.mouseIdleTimeout * mult);
+  MOUSE_SLEEP_TIMEOUT = Math.round(theme.timings.mouseSleepTimeout * mult);
+}, 30 * 60 * 1000);
 
 // ── Unified main tick (cursor polling for eye tracking + sleep + mini peek) ──
 // Input routing is handled by hitWin — no setIgnoreMouseEvents toggling here.
