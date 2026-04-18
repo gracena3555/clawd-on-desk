@@ -51,6 +51,11 @@ let lastDragDir = 0;
 let dragReversals = [];
 let lastShakeAt = 0;
 
+// --- Throw detection: track last N (x, y, t) samples during drag ---
+const THROW_SAMPLE_MS = 120;
+const THROW_MIN_VELOCITY = 1.2; // px/ms
+let dragSamples = [];
+
 // --- Reaction state (tracked here to gate input) ---
 let isReacting = false;
 let isDragReacting = false;
@@ -105,6 +110,13 @@ document.addEventListener("pointermove", (e) => {
       }
     }
     detectShake(e.clientX);
+    // Track samples for throw-velocity detection at release.
+    const now = Date.now();
+    dragSamples.push({ x: e.screenX, y: e.screenY, t: now });
+    // Trim to the last THROW_SAMPLE_MS worth of samples.
+    while (dragSamples.length > 1 && now - dragSamples[0].t > THROW_SAMPLE_MS) {
+      dragSamples.shift();
+    }
     queueDragMove();
   }
 });
@@ -136,9 +148,26 @@ function stopDrag() {
   window.hitAPI.dragLock(false);
   area.classList.remove("dragging");
   if (didDrag) {
-    window.hitAPI.dragEnd();
+    // Velocity from last sample window → if above threshold, treat as throw.
+    const thrown = maybeThrow();
+    if (!thrown) window.hitAPI.dragEnd();
   }
   endDragReaction();
+  dragSamples = [];
+}
+
+function maybeThrow() {
+  if (dragSamples.length < 2) return false;
+  const first = dragSamples[0];
+  const last = dragSamples[dragSamples.length - 1];
+  const dt = last.t - first.t;
+  if (dt < 20) return false;
+  const vx = (last.x - first.x) / dt;
+  const vy = (last.y - first.y) / dt;
+  const speed = Math.sqrt(vx * vx + vy * vy);
+  if (speed < THROW_MIN_VELOCITY) return false;
+  window.hitAPI.throwPet(vx, vy);
+  return true;
 }
 
 document.addEventListener("pointerup", (e) => {

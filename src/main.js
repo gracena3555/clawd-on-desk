@@ -303,6 +303,7 @@ function getCurrentPixelSize(overrideWa) {
 let contextMenu;
 let doNotDisturb = false;
 let isQuitting = false;
+let _userExtras = null;
 // Mirror caches — kept in sync with the settings store via the subscriber
 // in wireSettingsSubscribers() further down. Read freely; never assign
 // directly (writes go through ctx setters → controller.applyUpdate).
@@ -2336,6 +2337,36 @@ function createWindow() {
     if (_mini.getMiniMode()) exitMiniMode();
   });
 
+  // Throw gesture: quick flick at drag release → window flies along parabola
+  // vx/vy are in px/ms from the input window.
+  ipcMain.on("throw-pet", (_, vx, vy) => {
+    if (!win || win.isDestroyed()) return;
+    if (_mini.getMiniMode() || _mini.getMiniTransitioning()) return;
+    const DURATION_MS = 600;
+    const bounds = win.getBounds();
+    const size = getCurrentPixelSize();
+    // Landing delta proportional to velocity. Clamp to reasonable distance.
+    const MAX_DIST = 500;
+    const dx = Math.max(-MAX_DIST, Math.min(MAX_DIST, vx * DURATION_MS * 0.5));
+    const dy = Math.max(-200, Math.min(200, vy * DURATION_MS * 0.3));
+    const targetRaw = { x: bounds.x + Math.round(dx), y: bounds.y + Math.round(dy), width: size.width, height: size.height };
+    const clamped = clampToScreenVisual ? clampToScreenVisual(targetRaw, size) : targetRaw;
+    const tx = clamped && Number.isFinite(clamped.x) ? clamped.x : targetRaw.x;
+    const ty = clamped && Number.isFinite(clamped.y) ? clamped.y : targetRaw.y;
+    try {
+      _mini.animateWindowParabola(tx, ty, DURATION_MS, () => {
+        try {
+          sendToRenderer("play-click-reaction", "clawd-react-double-jump.svg", 1200);
+        } catch {}
+        try {
+          if (!_mini.getMiniMode() && !_mini.getMiniTransitioning()) checkMiniModeSnap();
+        } catch {}
+      });
+    } catch (err) {
+      console.warn("throw-pet parabola failed:", err && err.message);
+    }
+  });
+
   ipcMain.on("focus-terminal", () => {
     // Find the best session to focus: prefer highest priority (non-idle), then most recent
     let best = null, bestTime = 0, bestPriority = -1;
@@ -2787,6 +2818,18 @@ if (!gotTheLock) {
 
     // Auto-updater: setup event handlers (user triggers check via tray menu)
     setupAutoUpdater();
+
+    // User extras: 시간대 인사, 장시간 근무 걱정, 날씨 반응
+    try {
+      const initUserExtras = require("./user-extras");
+      _userExtras = initUserExtras({
+        get currentState() { return _state.getCurrentState(); },
+        get doNotDisturb() { return doNotDisturb; },
+        setState,
+      });
+    } catch (err) {
+      console.warn("Clawd: user-extras failed to init:", err.message);
+    }
   });
 
   app.on("before-quit", () => {
@@ -2797,6 +2840,7 @@ if (!gotTheLock) {
     _perm.cleanup();
     _server.cleanup();
     _updateBubble.cleanup();
+    if (_userExtras && typeof _userExtras.cleanup === "function") _userExtras.cleanup();
     _state.cleanup();
     _tick.cleanup();
     _mini.cleanup();

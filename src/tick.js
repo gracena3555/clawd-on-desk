@@ -26,12 +26,20 @@ let IDLE_ANIMS = [];
 let SLEEP_MODE = "full";
 
 function getTimeOfDayMultiplier() {
-  // 22:00~06:00 → 0.4x (빨리 잠듦), 06:00~09:00 → 1.5x (아침 활기),
-  // 그 외 → 1.0x
-  const h = new Date().getHours();
-  if (h >= 22 || h < 6) return 0.4;
-  if (h >= 6 && h < 9) return 1.5;
-  return 1.0;
+  // 시간대 + 요일 조합 멀티플라이어
+  const now = new Date();
+  const h = now.getHours();
+  const dow = now.getDay(); // 0=일, 1=월 ... 5=금
+  let m = 1.0;
+  // 시간대
+  if (h >= 22 || h < 6) m *= 0.4;        // 밤 — 빨리 잠듦
+  else if (h >= 6 && h < 9) m *= 1.5;    // 아침 — 오래 깨어있음
+  // 요일 보정
+  if (dow === 1 && h >= 6 && h < 12) m *= 1.3;  // 월요일 오전 — 느긋
+  if (dow === 5 && h >= 13 && h < 18) m *= 0.8; // 금요일 오후 — 활발
+  // weather factor는 외부에서 주입
+  m *= (ctx.weatherSleepMultiplier || 1.0);
+  return m;
 }
 
 function refreshTheme() {
